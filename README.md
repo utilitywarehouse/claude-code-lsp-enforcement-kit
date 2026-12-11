@@ -257,6 +257,7 @@ Intercepts every Grep call. Detects code symbols in the pattern — including mu
 | `NEXT_PUBLIC_URL` | env var (SCREAMING_SNAKE) | allow |
 | `flex-col` | CSS class | allow |
 | `*.md`, `*.json`, `*.sql` | non-code file glob | allow |
+| `*.graphql`, `*.gql` | GraphQL file glob (LSP doesn't serve it) | allow |
 | `.task/`, `node_modules/` | non-code path | allow |
 
 **Block message example:**
@@ -362,7 +363,7 @@ Session starts
 ```
 
 **Always allowed (no gate):**
-- Non-code files: `.md`, `.json`, `.yaml`, `.env`, `.sql`, `.css`, `.html`
+- Non-code files: `.md`, `.json`, `.yaml`, `.env`, `.sql`, `.css`, `.html`, `.graphql`, `.gql`
 - Config files: `tsconfig.json`, `next.config.ts`, `package.json`
 - Test files: `*.test.ts`, `*.spec.tsx`
 - Non-code paths: `.task/`, `.claude/`, `node_modules/`, `__tests__/`
