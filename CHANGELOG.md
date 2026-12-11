@@ -4,6 +4,11 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+- **Bulk-read circuit breaker** in `lsp-first-read-guard.js`. Surgical mode made Reads unlimited and `.graphql`, tests, mocks etc. skipped the gates entirely, so a REPL loop reading ~2,300 files to "search" them passed every hook (a PR review took 30 min, ~20 of them in two such scripts). Now more than 30 distinct files in 120 s are blocked (`LSP_FIRST_BULK_READS`, `LSP_FIRST_BULK_WINDOW_S`). Append-only log `lsp-reads-<hash>` so parallel Reads don't lose entries; `lsp-session-reset.js` clears it.
+- **Unlock note on blocked Grep/Glob/Bash searches** (`buildUnlockNote` in `lib/lsp-suggestions.js`). Blocks only named an LSP op, so when it was incomplete (`workspaceSymbol` finds 1 hit for a GraphQL-defined name; `findReferences` has no position for a library option key) the agent had no sanctioned next step and scanned files instead. The note says: `workspaceSymbol` only locates, follow with `findReferences`; one LSP call naming the symbol unlocks Grep for it (already true in `isLspSatisfied`, never stated); don't bulk-read.
+- `hooks/bulk-read-and-unlock.test.js`.
+
 ### Fixed
 - **`.graphql` / `.gql` searches no longer blocked.** LSP doesn't serve GraphQL, so symbol-shaped searches there had no LSP alternative and agents fell back to reading files one by one. `lsp-first-guard.js` now allows a `glob`, `path` or `type` that is GraphQL. `bash-grep-block.js` allows a single `rg`/`grep` command whose every file filter (`-g`, `--glob`, `--include`, `-t`) and path is GraphQL; mixed filters, other-extension paths and compound commands stay blocked. Added `hooks/graphql-exempt.test.js` (`node --test 'hooks/**/*.test.js'`).
 

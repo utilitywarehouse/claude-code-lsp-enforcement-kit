@@ -344,6 +344,21 @@ function buildSuggestion(symbol, intent, indent = '  ', anchorHint, transcriptPa
 }
 
 /**
+ * Footer for blocked Grep/Glob/Bash searches: says what unlocks the search
+ * and what not to do instead. Blocks used to name only the LSP op, so when
+ * that op was incomplete (GraphQL-defined names, library option keys) the
+ * agent had no sanctioned next step and fell back to reading files in bulk.
+ */
+function buildUnlockNote(indent = '') {
+  return [
+    `${indent}If LSP can't answer (generated/GraphQL names, option keys, nothing found):`,
+    `${indent}  - workspaceSymbol only locates a symbol; for its consumers, findReferences at the returned file:line (GraphQL names: use the generated use<Name>Query / <Name>Document exports).`,
+    `${indent}  - One LSP call that names the symbol (workspaceSymbol with query is enough) unlocks Grep for it. Retry the search after it.`,
+    `${indent}  - Never Read files in bulk to search them: that is blocked too.`,
+  ].join('\n');
+}
+
+/**
  * Warmup instructions for Gate 1 in lsp-first-read-guard.js, with no
  * concrete file known yet. Any successful `LSP` call satisfies this
  * (lsp-usage-tracker.js sets warmup_done on the first one regardless of
@@ -419,6 +434,7 @@ module.exports = {
   resolveAnchorFile,
   resolveKnownPosition,
   buildSuggestion,
+  buildUnlockNote,
   buildWarmupInstructions,
   buildFileWarmupCall,
   buildStructuredSuggestions,
