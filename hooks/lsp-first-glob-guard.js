@@ -25,7 +25,7 @@
  *   extension or concept, not for symbol-based search.
  */
 
-const { buildSuggestion, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied } = require('./lib/lsp-suggestions');
+const { buildSuggestion, buildUnlockNote, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied } = require('./lib/lsp-suggestions');
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -87,6 +87,7 @@ process.stdin.on('end', () => {
     `Symbols: ${unsatisfied.join(', ')}\n\n` +
     `LSP is always connected. Searching files by symbol name is LSP territory:\n` +
     `${suggestions}\n\n` +
+    `${buildUnlockNote()}\n\n` +
     `If you need to find files by extension or concept, use lowercase\n` +
     `(e.g. "*subdomain*", "src/**/*.ts") — those are allowed.\n` +
     `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
@@ -98,7 +99,7 @@ process.stdin.on('end', () => {
     hook: 'lsp-first-glob-guard',
     symbols: unsatisfied,
     intent,
-    reason: `LSP-FIRST: Glob pattern contains code symbol(s) [${unsatisfied.join(', ')}]. Use LSP tools instead of filename-based symbol search.`,
+    reason: `LSP-FIRST: Glob pattern contains code symbol(s) [${unsatisfied.join(', ')}]. Use LSP tools instead of filename-based symbol search.\n${buildUnlockNote()}`,
   })));
 });
 

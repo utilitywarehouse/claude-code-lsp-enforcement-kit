@@ -44,6 +44,46 @@ const REQUIRE_NAV_2_AT = envInt('LSP_FIRST_REQUIRE_NAV_2_AT', 8);
 // navigation produces) and skips Gates 4/5 without counting as a free Read.
 const SURGICAL_READ_MAX_LINES = 200;
 
+// Bulk-read circuit breaker. Surgical mode (2+ nav calls) makes Reads
+// unlimited and exempts many paths (.graphql, tests, mocks, scripts), so a
+// loop reading thousands of files to "search" them passes every gate above.
+// Block when more than BULK_MAX distinct files are Read (unbounded) within
+// BULK_WINDOW_MS. Override with LSP_FIRST_BULK_READS / LSP_FIRST_BULK_WINDOW_S.
+const BULK_MAX = envInt('LSP_FIRST_BULK_READS', 30);
+const BULK_WINDOW_MS = envInt('LSP_FIRST_BULK_WINDOW_S', 120) * 1000;
+const BULK_EXEMPT_PATH = /(^|\/)\.claude(\/|$)/;
+
+function getReadLogPath() {
+  const cwd = process.cwd();
+  const hash = crypto.createHash('md5').update(cwd).digest('hex').slice(0, 12);
+  return path.join(STATE_DIR, `lsp-reads-${hash}`);
+}
+
+// Append-only log ("<ms>\t<path>" per allowed Read): O_APPEND writes of a
+// short line are atomic, so parallel hook processes (Promise.all of Reads)
+// don't lose each other's entries the way a read-modify-write JSON would.
+// Returns true when this Read must be blocked. Blocked Reads aren't logged,
+// so the window drains once the agent stops.
+function bulkReadExceeded(filePath) {
+  const logPath = getReadLogPath();
+  const cutoff = Date.now() - BULK_WINDOW_MS;
+  let recent = [];
+  try {
+    recent = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean)
+      .map(l => { const i = l.indexOf('\t'); return [Number(l.slice(0, i)), l.slice(i + 1)]; })
+      .filter(([t]) => t >= cutoff);
+  } catch {}
+  const distinct = new Set(recent.map(([, p]) => p));
+  if (!distinct.has(filePath) && distinct.size >= BULK_MAX) return distinct.size;
+  try {
+    ensureStateDir();
+    // Rewrite pruned when the log grows, so it can't grow without bound.
+    if (recent.length > BULK_MAX * 4) fs.writeFileSync(logPath, recent.map(([t, p]) => `${t}\t${p}\n`).join(''));
+    fs.appendFileSync(logPath, `${Date.now()}\t${filePath}\n`);
+  } catch {}
+  return false;
+}
+
 function getFlagPath() {
   const cwd = process.cwd();
   const hash = crypto.createHash('md5').update(cwd).digest('hex').slice(0, 12);
@@ -81,6 +121,25 @@ process.stdin.on('end', () => {
   // String coercion: non-string input would throw on .trim() and fail-open.
   const filePath = String(data.tool_input?.file_path ?? '').trim();
   if (!filePath) process.exit(0);
+
+  // Runs before the exemptions below: graphql, tests, mocks etc. count too.
+  const readLimit = Number(data.tool_input?.limit);
+  const isBounded = Number.isFinite(readLimit) && readLimit > 0 && readLimit <= SURGICAL_READ_MAX_LINES;
+  if (!isBounded && !BULK_EXEMPT_PATH.test(filePath)) {
+    const n = bulkReadExceeded(filePath);
+    if (n) {
+      emitBlock(
+        `⛔ LSP-FIRST BLOCK (Bulk read)\n\n` +
+        `${n} distinct files were Read in the last ${BULK_WINDOW_MS / 1000}s. Don't read files to search them.\n` +
+        `Instead:\n` +
+        `  - Who uses a symbol: LSP findReferences (workspaceSymbol first if you have no position).\n` +
+        `  - Text/completeness check: one LSP call naming the symbol, then Grep is allowed for it.\n` +
+        `  - Only files you need: Read them one by one, or with a bounded limit (<= ${SURGICAL_READ_MAX_LINES} lines).\n` +
+        `The window drains after ${BULK_WINDOW_MS / 1000}s without bulk reads.\n\n` +
+        `Blocked: ${filePath}\n`
+      );
+    }
+  }
 
   if (ALLOW_NON_CODE_EXT.test(filePath)) process.exit(0);
   if (ALLOW_CONFIG_PATTERNS.test(path.basename(filePath))) process.exit(0);

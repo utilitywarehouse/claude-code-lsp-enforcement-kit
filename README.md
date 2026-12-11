@@ -336,6 +336,11 @@ Gate 4 — Navigation Required (reads 4-5)
 Gate 5 — Surgical Mode (reads 6+)
   BLOCK if nav_count < 2
   After 2 nav calls → unlimited reads forever
+
+Bulk-read breaker (all Reads, checked before the exemptions below)
+  More than 30 distinct files Read in 120s → BLOCK
+  Stops "read every file to search it" loops that surgical mode and the
+  exemptions would otherwise let through
 ```
 
 **Session flow:**
@@ -362,7 +367,9 @@ Session starts
   └─ SURGICAL MODE — all Reads unlimited
 ```
 
-**Always allowed (no gate):**
+**Bulk-read breaker:** counts every Read without a bounded `limit` (≤ 200 lines), including the files exempt from the gates below (`.graphql`, tests, mocks). Files under `.claude/` aren't counted. Blocked Reads aren't logged, so the window drains once the bulk reads stop. Tune with `LSP_FIRST_BULK_READS` (default 30) and `LSP_FIRST_BULK_WINDOW_S` (default 120). State: `~/.claude/state/lsp-reads-<hash>`, cleared by `lsp-session-reset.js`. Parallel Reads can overshoot the limit by a few.
+
+**Always allowed from the progressive gates (no gate):**
 - Non-code files: `.md`, `.json`, `.yaml`, `.env`, `.sql`, `.css`, `.html`, `.graphql`, `.gql`
 - Config files: `tsconfig.json`, `next.config.ts`, `package.json`
 - Test files: `*.test.ts`, `*.spec.tsx`

@@ -8,7 +8,7 @@
 // Allows: git grep, non-code paths, non-code file types (incl. .graphql/.gql,
 // which LSP doesn't serve — only when every filter/path is GraphQL).
 
-const { buildSuggestion, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied, findDeclarationOrCallsite } = require('./lib/lsp-suggestions');
+const { buildSuggestion, buildUnlockNote, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied, findDeclarationOrCallsite } = require('./lib/lsp-suggestions');
 
 // Zero-width / formatting chars that would split tokens invisibly and
 // bypass ASCII regex symbol detection.
@@ -210,7 +210,7 @@ process.stdin.on('end', () => {
 
   process.stderr.write(
     `\n⛔ LSP-FIRST: Blocked — found ${unsatisfied.length} code symbol(s) needing LSP: ${unsatisfied.join(', ')}\n` +
-    `LSP is always connected (native tool — no MCP server needed). Use:\n${suggestions}\n\n`
+    `LSP is always connected (native tool — no MCP server needed). Use:\n${suggestions}\n${buildUnlockNote()}\n\n`
   );
 
   const intent = intentForShape(classifySymbolShape(cmd, unsatisfied[0]), unsatisfied[0]);
@@ -218,6 +218,6 @@ process.stdin.on('end', () => {
     hook: 'bash-grep-block',
     symbols: unsatisfied,
     intent,
-    reason: `LSP-FIRST: Pattern contains code symbols [${unsatisfied.join(', ')}]. Use LSP:\n${suggestions}`,
+    reason: `LSP-FIRST: Pattern contains code symbols [${unsatisfied.join(', ')}]. Use LSP:\n${suggestions}\n${buildUnlockNote()}`,
   })));
 });
