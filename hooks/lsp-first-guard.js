@@ -28,7 +28,14 @@ process.stdin.on('end', () => {
     process.exit(0);
   }
 
-  if (/\.(md|txt|log|json|jsonc|yaml|yml|env|csv|toml|xml|sql|sh|css|scss)/i.test(glob)) {
+  if (/\.(md|txt|log|json|jsonc|yaml|yml|env|csv|toml|xml|sql|sh|css|scss|graphql|gql)/i.test(glob)) {
+    process.exit(0);
+  }
+
+  // GraphQL: LSP doesn't serve .graphql/.gql, so a symbol search there has
+  // no LSP alternative. Exempt a path that is a GraphQL file, or the Grep
+  // tool's type filter set to graphql.
+  if (/\.(graphql|gql)$/i.test(searchPath) || /^(graphql|gql)$/i.test(String(params.type ?? ''))) {
     process.exit(0);
   }
 

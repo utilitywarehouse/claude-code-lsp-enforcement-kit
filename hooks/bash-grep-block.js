@@ -5,7 +5,8 @@
 // Blocks grep/rg/ag/ack — and sed -n / awk address-range forms used the
 // same way — when they target a code symbol in shell commands. Always
 // suggests Claude Code's native LSP tool (no MCP server involved).
-// Allows: git grep, non-code paths, non-code file types.
+// Allows: git grep, non-code paths, non-code file types (incl. .graphql/.gql,
+// which LSP doesn't serve — only when every filter/path is GraphQL).
 
 const { buildSuggestion, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied, findDeclarationOrCallsite } = require('./lib/lsp-suggestions');
 
@@ -27,6 +28,59 @@ function looksLikeBareSymbol(p) {
   return (/^[a-z][a-zA-Z0-9]{3,}$/.test(p) && /[A-Z]/.test(p)) ||
          /^[A-Z][a-zA-Z][a-zA-Z0-9]{2,}$/.test(p) ||
          (/^[a-z]+(_[a-z]+){2,}$/.test(p) && p.length >= 9);
+}
+
+// GraphQL-only search: LSP doesn't serve .graphql/.gql, so there is no LSP
+// alternative. Exempt only when the command is ONE search command and every
+// file filter (-g/--glob/--iglob, -t/--type) and every path operand is
+// GraphQL. Mixed filters (`-t graphql -g '*.ts'`) or any other-extension path
+// stay blocked. Compound commands (&&, ;, ||, $(), backticks) and multiple
+// search commands are never exempted.
+const GRAPHQL_FILE = /\.(graphql|gql)$/i;
+const GRAPHQL_TYPE = /^(graphql|gql)$/i;
+// rg options that consume the next token as a value.
+const VALUE_OPTS = new Set(['-e', '--regexp', '-f', '--file', '-T', '--type-not',
+  '-A', '-B', '-C', '-m', '-j', '-d', '--max-depth', '-M', '--max-columns', '-E', '--encoding', '--max-count',
+  '--context', '--after-context', '--before-context', '--threads', '--path-separator', '--sort', '--sortr']);
+
+function isGraphqlOnlySearch(cmd) {
+  if (/&&|;|\|\||\$\(|`/.test(cmd)) return false;
+  const searchTools = cmd.match(/\b(grep|rg|ag|ack|awk)\b|\bsed\s+-n\b/gi) || [];
+  if (searchTools.length !== 1 || !/\b(grep|rg)\b/i.test(cmd)) return false;
+
+  const segment = cmd.slice(cmd.search(/\b(grep|rg)\b/i)).split('|')[0];
+  const tokens = (segment.match(/"[^"]*"|'[^']*'|\S+/g) || []).slice(1)
+    .map(t => t.replace(/^(["'])(.*)\1$/, '$2'));
+
+  const filters = [];   // { kind: 'glob' | 'type', value }
+  const operands = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const eq = t.match(/^(--glob|--iglob|--include|--type)=(.*)$/);
+    const short = t.match(/^-([gt])(.+)$/);
+    if (eq) {
+      filters.push({ kind: eq[1] === '--type' ? 'type' : 'glob', value: eq[2] });
+    } else if (short) {
+      filters.push({ kind: short[1] === 't' ? 'type' : 'glob', value: short[2] });
+    } else if (t === '-g' || t === '--glob' || t === '--iglob' || t === '--include') {
+      filters.push({ kind: 'glob', value: tokens[++i] ?? '' });
+    } else if (t === '-t' || t === '--type') {
+      filters.push({ kind: 'type', value: tokens[++i] ?? '' });
+    } else if (VALUE_OPTS.has(t)) {
+      i++;
+    } else if (!t.startsWith('-')) {
+      operands.push(t);
+    }
+  }
+  // First operand is the pattern (unless -e/-f was used); the rest are paths.
+  const hasExplicitPattern = tokens.some(t => t === '-e' || t === '--regexp' || t === '-f' || t === '--file');
+  const paths = hasExplicitPattern ? operands : operands.slice(1);
+
+  const filtersOk = filters.every(f => (f.kind === 'type' ? GRAPHQL_TYPE : GRAPHQL_FILE).test(f.value));
+  // A path operand with a non-GraphQL extension is a code/other file: not exempt.
+  const pathsOk = paths.every(p => !/\.\w+$/.test(p.split(/[\\/]/).pop()) || GRAPHQL_FILE.test(p));
+  const hasGraphqlSignal = filters.length > 0 || paths.some(p => GRAPHQL_FILE.test(p));
+  return hasGraphqlSignal && filtersOk && pathsOk;
 }
 
 let raw = '';
@@ -52,6 +106,7 @@ process.stdin.on('end', () => {
   if (/\bgit\s+grep\b/i.test(cmd)) process.exit(0);
   if (/(?:^|[\/\\])(?:supabase[\/\\]migrations|\.task|\.claude|node_modules|knowledge-vault)(?:[\/\\]|$)/i.test(cmd)) process.exit(0);
   if (/--include=?\S*\.(sql|md|json|yaml|yml|txt|env|sh|css|scss|log)\b/i.test(cmd)) process.exit(0);
+  if (isGraphqlOnlySearch(cmd)) process.exit(0);
 
   const cleaned = cmd.replace(/\\"/g, '"');
 
