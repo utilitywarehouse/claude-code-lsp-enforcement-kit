@@ -5,7 +5,7 @@
 // Blocks Grep on code symbols. Always suggests Claude Code's native LSP
 // tool (no MCP server involved).
 
-const { buildSuggestion, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied, findDeclarationOrCallsite } = require('./lib/lsp-suggestions');
+const { buildSuggestion, buildUnlockNote, buildStructuredBlockResponse, classifySymbolShape, REQUIRED_OPS_BY_SHAPE, isLspSatisfied, findDeclarationOrCallsite } = require('./lib/lsp-suggestions');
 
 let raw = '';
 process.stdin.setEncoding('utf8');
@@ -79,7 +79,7 @@ process.stdin.on('end', () => {
 
   process.stderr.write(
     `\n⛔ LSP-FIRST BLOCK: ${unsatisfied.length} code symbol(s) in Grep needing LSP\n` +
-    `Symbols: ${unsatisfied.join(', ')}\nLSP tools:\n${suggestions}\n\n`
+    `Symbols: ${unsatisfied.join(', ')}\nLSP tools:\n${suggestions}\n${buildUnlockNote()}\n\n`
   );
 
   // Emit structured JSON for programmatic consumers (monitoring, dashboards, IDE plugins).
@@ -89,7 +89,7 @@ process.stdin.on('end', () => {
     hook: 'lsp-first-guard',
     symbols: unsatisfied,
     intent,
-    reason: `LSP-FIRST: Pattern contains code symbol(s) [${unsatisfied.join(', ')}]. Use LSP tools:\n${suggestions}`,
+    reason: `LSP-FIRST: Pattern contains code symbol(s) [${unsatisfied.join(', ')}]. Use LSP tools:\n${suggestions}\n${buildUnlockNote()}`,
   })));
 });
 

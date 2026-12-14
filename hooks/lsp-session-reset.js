@@ -27,9 +27,9 @@ const crypto = require('crypto');
 
 const STATE_DIR = path.join(os.homedir(), '.claude', 'state');
 
-function getFlagPath(cwd) {
+function getStatePath(prefix, cwd) {
   const hash = crypto.createHash('md5').update(cwd).digest('hex').slice(0, 12);
-  return path.join(STATE_DIR, `lsp-ready-${hash}`);
+  return path.join(STATE_DIR, `${prefix}-${hash}`);
 }
 
 let raw = '';
@@ -42,13 +42,13 @@ process.stdin.on('end', () => {
     if (data.cwd && typeof data.cwd === 'string') cwd = data.cwd;
   } catch { /* ignore */ }
 
-  const flagPath = getFlagPath(cwd);
-
-  try {
-    if (fs.existsSync(flagPath)) {
-      fs.unlinkSync(flagPath);
-    }
-  } catch { /* silent: hook must never block session start */ }
+  // lsp-ready: nav gate state; lsp-reads: bulk-read circuit breaker log.
+  for (const prefix of ['lsp-ready', 'lsp-reads']) {
+    try {
+      const p = getStatePath(prefix, cwd);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch { /* silent: hook must never block session start */ }
+  }
 
   process.exit(0);
 });
