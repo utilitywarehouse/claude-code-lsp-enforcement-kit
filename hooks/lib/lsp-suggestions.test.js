@@ -197,6 +197,100 @@ test('isLspSatisfied ignores a non-LSP tool_use (e.g. an mcp__ tool would not sa
   assert.equal(satisfied, false);
 });
 
+// ── subagent transcripts count (the hook is given the session file only) ──
+
+function withSession(sessionLines, agentFiles, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-session-test-'));
+  const sessionPath = path.join(dir, 'abc123.jsonl');
+  fs.writeFileSync(sessionPath, sessionLines.map(JSON.stringify).join('\n'));
+  if (agentFiles) {
+    const subDir = path.join(dir, 'abc123', 'subagents');
+    fs.mkdirSync(subDir, { recursive: true });
+    for (const [name, lines] of Object.entries(agentFiles)) {
+      fs.writeFileSync(path.join(subDir, name), lines.map(JSON.stringify).join('\n'));
+    }
+  }
+  try {
+    return fn(sessionPath);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const lspQuery = (id, query) => ({ message: { content: [{ type: 'tool_use', id, name: 'LSP', input: { operation: 'workspaceSymbol', filePath: 'a.ts', line: 1, character: 1, query } }] } });
+
+test('isLspSatisfied sees an LSP call made in a subagent transcript', () => {
+  const satisfied = withSession(
+    [{ message: { content: [{ type: 'text', text: 'parent has no LSP call' }] } }],
+    { 'agent-1.jsonl': [lspQuery('tu_a1', 'CashbackHasWallet')] },
+    (sessionPath) => lib.isLspSatisfied(sessionPath, 'CashbackHasWallet', ['workspaceSymbol']),
+  );
+  assert.equal(satisfied, true);
+});
+
+test('isLspSatisfied stays false when the subagent looked up a different symbol', () => {
+  const satisfied = withSession(
+    [],
+    { 'agent-1.jsonl': [lspQuery('tu_a2', 'SomethingElse')] },
+    (sessionPath) => lib.isLspSatisfied(sessionPath, 'CashbackHasWallet', ['workspaceSymbol']),
+  );
+  assert.equal(satisfied, false);
+});
+
+test('isLspSatisfied is false with no subagents directory and no LSP call', () => {
+  const satisfied = withSession(
+    [{ message: { content: [{ type: 'text', text: 'nothing' }] } }],
+    null,
+    (sessionPath) => lib.isLspSatisfied(sessionPath, 'CashbackHasWallet', ['workspaceSymbol']),
+  );
+  assert.equal(satisfied, false);
+});
+
+test('isLspSatisfied still works when the given path is itself a subagent transcript', () => {
+  const satisfied = withSession(
+    [],
+    { 'agent-1.jsonl': [lspQuery('tu_a3', 'CashbackHasWallet')] },
+    (sessionPath) => {
+      const agentPath = path.join(path.dirname(sessionPath), 'abc123', 'subagents', 'agent-1.jsonl');
+      return lib.isLspSatisfied(agentPath, 'CashbackHasWallet', ['workspaceSymbol']);
+    },
+  );
+  assert.equal(satisfied, true);
+});
+
+test('isLspSatisfied only reads the newest subagent transcripts', () => {
+  const agents = {};
+  for (let i = 0; i < 7; i++) agents[`agent-${i}.jsonl`] = [lspQuery(`tu_${i}`, i === 0 ? 'OldestOnly' : 'Filler' + i)];
+  const satisfied = withSession([], agents, (sessionPath) => {
+    const subDir = path.join(path.dirname(sessionPath), 'abc123', 'subagents');
+    fs.utimesSync(path.join(subDir, 'agent-0.jsonl'), new Date(1000), new Date(1000)); // oldest
+    return lib.isLspSatisfied(sessionPath, 'OldestOnly', ['workspaceSymbol']);
+  });
+  assert.equal(satisfied, false);
+});
+
+test('resolveKnownPosition finds a position surfaced in a subagent transcript', () => {
+  // resolveKnownPosition reads the real source file to compute the column,
+  // so the fixture needs a file on disk.
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-src-test-'));
+  const srcFile = path.join(srcDir, 'a.ts');
+  fs.writeFileSync(srcFile, ['// header', 'export function handleSubmit() {}', ''].join('\n'));
+  try {
+    const known = withSession(
+      [],
+      { 'agent-1.jsonl': [
+        { message: { content: [{ type: 'tool_use', id: 'tu_k', name: 'LSP', input: { operation: 'documentSymbol', filePath: srcFile, line: 1, character: 1 } }] } },
+        { message: { content: [{ type: 'tool_result', tool_use_id: 'tu_k', content: 'Document symbols:\nhandleSubmit (Function) - Line 2' }] } },
+      ] },
+      (sessionPath) => lib.resolveKnownPosition(sessionPath, 'handleSubmit', srcFile),
+    );
+    assert.equal(known.line, 2);
+    assert.equal(known.filePath, srcFile);
+  } finally {
+    fs.rmSync(srcDir, { recursive: true, force: true });
+  }
+});
+
 // ── resolveAnchorFile / buildSuggestion anchor resolution ──────────────────
 // A grep/glob/bash block naming workspaceSymbol as an option is otherwise
 // unusable advice: the native tool requires a real filePath even for a

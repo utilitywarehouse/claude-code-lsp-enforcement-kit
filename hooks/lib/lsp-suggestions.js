@@ -154,6 +154,56 @@ function findDeclarationOrCallsite(rawText, looksLikeSymbol) {
   return null;
 }
 
+// ── Which transcript files count ────────────────────────────────────────
+// A hook is handed `transcript_path`, the *session's* transcript. A
+// subagent's own tool calls, including its LSP calls, are written to
+// `<session>/subagents/agent-*.jsonl` instead, so a symbol the subagent
+// already looked up via LSP is invisible in the session file and stays
+// blocked however many LSP calls it makes.
+//
+// So the files that count are the one the hook was given, then the newest
+// few subagent transcripts beside it. If the given path is itself a
+// subagent file, the sibling directory doesn't exist and only it is used.
+const MAX_SUBAGENT_TRANSCRIPTS = 5;
+
+function transcriptFiles(transcriptPath) {
+  if (!transcriptPath) return [];
+  const files = [];
+  if (fs.existsSync(transcriptPath)) files.push(transcriptPath);
+  try {
+    const dir = path.join(
+      path.dirname(transcriptPath),
+      path.basename(transcriptPath, '.jsonl'),
+      'subagents',
+    );
+    const newest = fs.readdirSync(dir)
+      .filter((name) => name.endsWith('.jsonl'))
+      .map((name) => {
+        const full = path.join(dir, name);
+        return { full, mtimeMs: fs.statSync(full).mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(0, MAX_SUBAGENT_TRANSCRIPTS);
+    for (const entry of newest) files.push(entry.full);
+  } catch {
+    // No subagents directory: the session file alone is what there is.
+  }
+  return files;
+}
+
+function isLspSatisfied(transcriptPath, identifier, requiredOps) {
+  return transcriptFiles(transcriptPath)
+    .some((file) => isLspSatisfiedIn(file, identifier, requiredOps));
+}
+
+function findKnownLine(transcriptPath, identifier, filePathHint) {
+  for (const file of transcriptFiles(transcriptPath)) {
+    const known = findKnownLineIn(file, identifier, filePathHint);
+    if (known) return known;
+  }
+  return null;
+}
+
 /**
  * True if a prior `LSP` tool call this session (per the transcript)
  * already satisfies `identifier` for one of `requiredOps`. A request
@@ -163,7 +213,7 @@ function findDeclarationOrCallsite(rawText, looksLikeSymbol) {
  * content — plus the request itself, which covers workspaceSymbol's
  * `query` field.
  */
-function isLspSatisfied(transcriptPath, identifier, requiredOps) {
+function isLspSatisfiedIn(transcriptPath, identifier, requiredOps) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return false;
 
   const idToOperation = new Map();
@@ -227,7 +277,7 @@ const FILE_HEADER_RE = /^\s{0,4}(\S[^:\s]*\.[A-Za-z0-9]+):\s*$/;
  * (documentSymbol). Deliberately conservative: returns null on anything
  * that doesn't clearly match rather than guessing.
  */
-function findKnownLine(transcriptPath, identifier, filePathHint) {
+function findKnownLineIn(transcriptPath, identifier, filePathHint) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
 
   const esc = String(identifier).replace(/[.*+?^${}()|[\]\\]/g, (m) => '\\' + m);

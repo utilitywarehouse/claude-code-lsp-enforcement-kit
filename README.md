@@ -242,7 +242,7 @@ Language support is whatever Claude Code itself has a language server wired up f
 
 **Hook type:** PreToolUse | **Matcher:** `Grep`
 
-Intercepts every Grep call. Detects code symbols in the pattern — including multi-word declaration (`func handleSubmit`, `type UserService struct`) and call-site (`handleSubmit(`) shapes that a plain single-token extractor would miss — and blocks with the exact `LSP` operation that shape calls for. If a prior `LSP` call this session already satisfies the symbol (checked against the transcript), the call is let through instead of blocked again.
+Intercepts every Grep call. Detects code symbols in the pattern — including multi-word declaration (`func handleSubmit`, `type UserService struct`) and call-site (`handleSubmit(`) shapes that a plain single-token extractor would miss — and blocks with the exact `LSP` operation that shape calls for. If a prior `LSP` call this session already satisfies the symbol (checked against the transcript, including the 5 newest subagent transcripts beside the session file), the call is let through instead of blocked again.
 
 | Pattern | Detected as | Action |
 |---------|------------|--------|

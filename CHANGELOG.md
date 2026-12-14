@@ -5,6 +5,7 @@ All notable changes to the LSP Enforcement Kit. Format based on [Keep a Changelo
 ## [Unreleased]
 
 ### Fixed
+- **LSP unlock now sees subagent transcripts.** A hook is given the session's `transcript_path`, but a subagent's own tool calls (including its `LSP` calls) are written to `<session>/subagents/agent-*.jsonl`, so a symbol a subagent had already looked up stayed blocked. `isLspSatisfied` and `findKnownLine` in `hooks/lib/lsp-suggestions.js` now also read the 5 newest subagent transcripts beside the session file. Trade-off: one agent's LSP call can unlock the same symbol for another agent in that session. Added `hooks/subagent-unlock.test.js`.
 - **`.graphql` / `.gql` searches no longer blocked.** LSP doesn't serve GraphQL, so symbol-shaped searches there had no LSP alternative and agents fell back to reading files one by one. `lsp-first-guard.js` now allows a `glob`, `path` or `type` that is GraphQL. `bash-grep-block.js` allows a single `rg`/`grep` command whose every file filter (`-g`, `--glob`, `--include`, `-t`) and path is GraphQL; mixed filters, other-extension paths and compound commands stay blocked. Added `hooks/graphql-exempt.test.js` (`node --test 'hooks/**/*.test.js'`).
 
 ## [2.3.2] — 2026-04-14
